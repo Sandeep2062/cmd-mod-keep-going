@@ -133,12 +133,19 @@ export default function keepGoingMod(cmd) {
 
       const nudge =
         'You ended your turn right after saying you were about to do something, without doing it. ' +
-        'Do it now — make the tool calls or produce the output you described; do not just narrate it.';
+        'Do it now — make the tool calls or produce the output you described; do not just narrate it. ' +
+        'Output ONLY tool calls this turn (plus at most a one-line status). If the task is actually ' +
+        'complete, state the final result instead.';
 
-      if (typeof cmd.queueMessage === 'function') {
-        cmd.queueMessage({ content: nudge, deliverAs: 'steer' });
-      } else if (typeof cmd.sendUserMessage === 'function') {
+      // Delivery matters: at run_end the run is over, so deliverAs:"steer"
+      // queues into a drain that never runs until the user speaks again
+      // (observed in session logs: the nudge landed as a "steering" message
+      // only after the user's next message). sendUserMessage submits
+      // immediately and starts a fresh run — use it first.
+      if (typeof cmd.sendUserMessage === 'function') {
         cmd.sendUserMessage(nudge, { isMeta: true });
+      } else if (typeof cmd.queueMessage === 'function') {
+        cmd.queueMessage({ content: nudge, deliverAs: 'follow-up' });
       }
     } catch {}
   });

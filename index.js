@@ -61,6 +61,16 @@ const NARRATION_GERUND_START = /^\W*(applying|adding|checking|verifying|restorin
 // whatever verb phrasing it uses. Catches novel narrations patterns miss.
 const SHORT_STATUS_MAX = 600;
 const CONTINUATION_OPENER = /^\W*(continuing|continuation|resuming|picking up|back to it|next up|up next|now|ok(ay)?[,.:!]?\s+(now\s+)?|alright[,.:!]?\s+|so[,.:!]?\s+|great[,.:!]?\s+|perfect[,.:!]?\s+|let me|i'?ll|i will|first[,.:!]?\s+)/i;
+// Gerund + second action (layer 4b): "Fixing that indent, restoring CRLF,
+// and verifying…" / "now capturing screenshots…". The second verb (or a
+// leading "now") is what separates narration from a bare report opener
+// ("Checking the config gave high effort" — one verb, no "now", no second).
+const GERUND_VERBS = 'fixing|checking|verifying|adding|capturing|restoring|updating|creating|editing|pulling|extracting|comparing|inspecting|wiring|finishing|running|testing|writing|reading|looking|marking|syncing';
+const SECOND_GERUND = new RegExp(`\\b(${GERUND_VERBS})\\b|\\bbefore i (start|begin)\\b|\\bnow\\s+(${GERUND_VERBS})\\b`, 'i');
+const GERUND_ACTION = new RegExp(`^\\W*(?:[^.\\n]{0,40}?\\b(?:now\\s+)?)?(${GERUND_VERBS})\\b[^.\\n]{0,120}(${GERUND_VERBS}|before i (?:start|begin))`, 'i');
+// "now <gerund> <object>": the action is imminent (mid-text results preamble
+// allowed). Base-form second verbs allowed ("…to verify alignment.").
+const NOW_GERUND = new RegExp(`\\bnow\\s+(${GERUND_VERBS})\\b[^.\\n]{0,90}\\b(check|verify|test|run|fix|edit|add|update|create|write|look|inspect|pull|extract|compare|restore|apply|wire|captur\\w*|screenshot\\w*|alignment|playback|indent|lines?|spots?|files?|styles?|theme|layout|header|sidebar|dialogs?|panels?)\\b`, 'i');
 // Present-participle narration with NO opener: "Re-running the check now",
 // "Verifying playback…", "Updating the docs…". The free model loves these.
 // A finished report never starts with a bare gerund + object like this
@@ -125,6 +135,20 @@ function isNarrationOnlyFinal(text) {
   // start with a participle ("Checking the config gave high effort.") have
   // no marker and stay quiet.
   if (work.length <= SHORT_STATUS_MAX && PARTICIPLE_START.test(work) && IMMINENT_MARKER.test(work) && !COMPLETED_ACTION.test(work)) return true;
+
+  // Layer 4b: gerund-action narration with no marker at all.
+  // "Fixing that indent, restoring CRLF, and verifying…" /
+  // "Fixing my checklist … before I start rewriting…" /
+  // "All 137 tests pass — now capturing screenshots…".
+  // A gerund opening (or "now <gerund>") followed by an action object is a
+  // status line; results-first reports ("Checking the config gave…") have
+  // no second action verb and no "now <gerund>", so they stay quiet. The
+  // completed/finished guards above already ran — this fires only past them.
+  const hasGerundAction = GERUND_ACTION.test(work);
+  if (hasGerundAction && !COMPLETED_ACTION.test(work)) return true;
+  // "… now capturing/verifying/…" mid-text: results preamble + now-gerund.
+  // Requires a following action object so plain "now" statements stay quiet.
+  if (NOW_GERUND.test(work) && !COMPLETED_ACTION.test(work)) return true;
 
   // Layer 5: diagnosis-first finals — narration lives in the tail sentences.
   if (tailIsNarration) return true;

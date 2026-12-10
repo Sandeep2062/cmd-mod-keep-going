@@ -30,8 +30,11 @@ const APOS = "['’]";
 // Past-tense completed actions ("Applied the fix", "Added the controls").
 // Note: "verified byte-identical" mid-text is preamble, handled by stripping.
 const COMPLETED_ACTION = /\b(applied|added|checked|verified|updated|created|fixed|restored|pulled|extracted|compared|edited|wrote|finished|completed)\s+(?:the|a|an|it|that|this|byte-?identical|successfully)\b/i;
-// Finished/handoff vocabulary anywhere in a short final means "I am done".
-const FINISHED = new RegExp(`\\b(done|all set|let me know|would you like|shall i|do you want|here${APOS}s (the|what|a)|summary\\b.*\\b(is|was)\\b|work(ed)? for|that'?s (it|all))`, 'i');
+// Finished/handoff vocabulary means "I am done" — but only as a leading
+// state or a standalone verdict. "wiring is done, now I'll verify…" uses
+// "done" as preamble; the guard must not veto the narration tail.
+const FINISHED_LEAD = new RegExp(`^\\W*(done|all (done|set)|finished(\\.|!)|complete[d]?[.:!]|that'?s (it|all))`, 'i');
+const FINISHED = new RegExp(`\\b(all set|let me know|would you like|shall i|do you want|here${APOS}s (the|what|a)|summary\\b.*\\b(is|was)\\b|work(ed)? for|that'?s (it|all))`, 'i');
 // A completed clause is only decisive when it leads the text or is the whole
 // content. Strip a leading completed/preamble clause so the tail ("Now I'll
 // …") is judged on its own merits.
@@ -45,8 +48,11 @@ function stripLeadingCompletedClause(t) {
 }
 
 // --- layer 2: narration patterns -------------------------------------------------
-const NARRATION_START = new RegExp(`^\\W*(continuing|let me(?:\\s+(now|check|verify|first))?|i${APOS}ll|i will|now i|next,? i|first,? i|going to|about to|sure,? let|ok(ay)?,? (now )?(i${APOS}ll|let me)|alright,? (now )?(i${APOS}ll|let me)|applying|adding|checking|verifying|restoring|fixing|updating|creating|pulling|extracting|comparing|inspecting|wiring|finishing)`, 'i');
-const NARRATION_STEP = new RegExp(`\\b(i${APOS}ll|i will|let me|now i${APOS}ll|next i${APOS}ll|going to|about to|now i${APOS}m|now)\\b[^.\\n]{0,90}\\b(check|read|open|verify|test|run|fix|edit|add(?:ing)?|update|create|write|look|inspect|pull|extract|compare|restore|restoring|apply|wire|finish|start|continue|stop|mark|checking|verifying|adding|make|set|put|turn|bring|switch|hook|enable|disable|pause|resume|play|load|build|remove|replace|adjust|tweak)\\b`, 'i');
+const NARRATION_START = new RegExp(`^\\W*(continuing|resuming|picking up|back to it|let me(?:\\s+(now|check|verify|first))?|i${APOS}ll|i will|now i|next,? i|first,? i|going to|about to|sure,? let|ok(ay)?,? (now )?(i${APOS}ll|let me)|alright,? (now )?(i${APOS}ll|let me)|applying|adding|checking|verifying|restoring|fixing|updating|creating|pulling|extracting|comparing|inspecting|wiring|finishing)`, 'i');
+// The step verb must be a SECOND verb after the opener — the opener's own
+// participle ("Checking…") must not double as the step, or plain reports
+// ("Checking the config gave high effort") would falsely fire.
+const NARRATION_STEP = new RegExp(`\\b(i${APOS}ll|i will|let me|now i${APOS}ll|next i${APOS}ll|going to|about to|now i${APOS}m|now)\\b[^.\\n]{0,90}\\b(check|read|open|verify|test|run|fix|edit|add|update|create|write|look|inspect|pull|extract|compare|restore|apply|wire|finish|start|continue|stop|mark|make|set|put|turn|bring|switch|hook|enable|disable|pause|resume|play|load|build|remove|replace|adjust|tweak)\\b`, 'i');
 const NARRATION_CONTINUOUS = /\bnow(?:\s+i(?:'m|’m))?\s+(adding|checking|verifying|restoring|fixing|updating|creating|editing|pulling|extracting|comparing|looking|writing|running|marking)\b/i;
 const NARRATION_GERUND_START = /^\W*(applying|adding|checking|verifying|restoring|fixing|updating|creating|pulling|extracting|comparing|inspecting|wiring|finishing)\b/i;
 
@@ -54,7 +60,18 @@ const NARRATION_GERUND_START = /^\W*(applying|adding|checking|verifying|restorin
 // Short + continuation opener + zero completed-action verbs = status line,
 // whatever verb phrasing it uses. Catches novel narrations patterns miss.
 const SHORT_STATUS_MAX = 600;
-const CONTINUATION_OPENER = /^\W*(continuing|continuation|next up|up next|now|ok(ay)?[,.:!]?\s+(now\s+)?|alright[,.:!]?\s+|so[,.:!]?\s+|great[,.:!]?\s+|perfect[,.:!]?\s+|let me|i'?ll|i will|first[,.:!]?\s+)/i;
+const CONTINUATION_OPENER = /^\W*(continuing|continuation|resuming|picking up|back to it|next up|up next|now|ok(ay)?[,.:!]?\s+(now\s+)?|alright[,.:!]?\s+|so[,.:!]?\s+|great[,.:!]?\s+|perfect[,.:!]?\s+|let me|i'?ll|i will|first[,.:!]?\s+)/i;
+// Present-participle narration with NO opener: "Re-running the check now",
+// "Verifying playback…", "Updating the docs…". The free model loves these.
+// A finished report never starts with a bare gerund + object like this
+// ("Verifying complete" would be caught by FINISHED first; "Checking the
+// config gave high" is a report — guarded by requiring an imminent marker
+// (now/next/first/then) OR a short single-sentence status shape.
+const PARTICIPLE_START = /^\W*(re-?running|running|verifying|checking|updating|fixing|adding|applying|restoring|creating|editing|pulling|extracting|comparing|inspecting|wiring|finishing|testing|building|loading|starting|stopping|marking|writing|reading|opening|looking|syncing|double-?checking)\b/i;
+// Marker may sit anywhere ("…player now — ducking…", "…verification now."),
+// not only at the end. Reports like "Checking the config gave high effort"
+// carry none of these words, so they stay quiet.
+const IMMINENT_MARKER = /\b(now|next|first|then)\b/i;
 
 function isNarrationOnlyFinal(text) {
   if (typeof text !== 'string') return false;
@@ -68,16 +85,27 @@ function isNarrationOnlyFinal(text) {
 
   // Completed reports never fire (judged on the stripped tail when present).
   if (COMPLETED_ACTION.test(work)) return false;
+  if (FINISHED_LEAD.test(work)) return false;
   if (FINISHED.test(work)) return false;
 
   // Layer 2: explicit narration patterns on the (possibly stripped) text.
+  // The bare-gerund layer additionally needs an imminent marker: "Applying
+  // the player now" is narration, "Checking the config gave high effort"
+  // (a report) is not.
   if (NARRATION_CONTINUOUS.test(work)) return true;
-  if (NARRATION_GERUND_START.test(work)) return true;
+  if (NARRATION_GERUND_START.test(work) && IMMINENT_MARKER.test(work)) return true;
   if (NARRATION_START.test(work) && NARRATION_STEP.test(work)) return true;
 
   // Layer 3: short status line with a continuation opener and no completed
   // verb anywhere — narration even with an unrecognised verb.
   if (work.length <= SHORT_STATUS_MAX && CONTINUATION_OPENER.test(work) && !COMPLETED_ACTION.test(work)) return true;
+
+  // Layer 4: bare participle narration carrying an imminent marker
+  // ("Re-running the fixed verification … now."). Single short sentence,
+  // no completed verb — a status line, not a report. Reports that merely
+  // start with a participle ("Checking the config gave high effort.") have
+  // no marker and stay quiet.
+  if (work.length <= SHORT_STATUS_MAX && PARTICIPLE_START.test(work) && IMMINENT_MARKER.test(work) && !COMPLETED_ACTION.test(work)) return true;
 
   return false;
 }

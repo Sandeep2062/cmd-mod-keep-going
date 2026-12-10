@@ -73,20 +73,39 @@ const PARTICIPLE_START = /^\W*(re-?running|running|verifying|checking|updating|f
 // carry none of these words, so they stay quiet.
 const IMMINENT_MARKER = /\b(now|next|first|then)\b/i;
 
+// --- layer 5: tail-sentence narration ------------------------------------------
+// Diagnosis-first finals end with the next step: "…Let me check the gate…",
+// "…I'm checking the pool next…". The last one or two sentences carry the
+// narration even though the text as a whole starts with findings. Reports
+// whose final sentence is a result ("…without errors.") never match.
+const TAIL_STEP = new RegExp(`\\b(let me|i${APOS}ll|i will|i${APOS}m|now i${APOS}m|next i${APOS}ll)\\b[^.\\n]{0,90}\\b(check|inspect|look|read|open|trace|verify|test|run|fix|edit|add|update|create|write|pull|extract|compare|restore|apply|wire|finish|start|continue|stop|mark|make|set|put|turn|bring|switch|hook|enable|pause|resume|play|load|build|remove|replace|adjust|tweak)\\b`, 'i');
+// Present-continuous next step anywhere: "I'm checking … next", "Now I'm verifying…"
+const TAIL_CONTINUOUS = new RegExp(`\\bi${APOS}m\\s+(checking|verifying|adding|restoring|fixing|updating|creating|editing|pulling|extracting|comparing|looking|writing|running|marking|tracing|inspecting)\\b`, 'i');
+
+function tailSentences(t) {
+  const parts = t.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  return parts.slice(-2).join(' ');
+}
+
 function isNarrationOnlyFinal(text) {
   if (typeof text !== 'string') return false;
   let t = text.trim();
   if (!t) return false;
-  if (t.length > 1200) return false; // long finals are answers, not status lines
+  if (t.length > 1600) return false; // long finals are answers, not status lines
   if (t.includes('?')) return false; // a question is a legitimate stop
 
   const stripped = stripLeadingCompletedClause(t);
   const work = stripped !== t ? stripped.trim() : t;
 
   // Completed reports never fire (judged on the stripped tail when present).
-  if (COMPLETED_ACTION.test(work)) return false;
+  // Exception: a diagnosis preamble followed by a narration tail — the tail
+  // decides. Only veto when the WHOLE text is a completed report (no tail
+  // narration step present).
+  const tail = tailSentences(work);
+  const tailIsNarration = TAIL_STEP.test(tail) || TAIL_CONTINUOUS.test(tail);
+  if (COMPLETED_ACTION.test(work) && !tailIsNarration) return false;
   if (FINISHED_LEAD.test(work)) return false;
-  if (FINISHED.test(work)) return false;
+  if (FINISHED.test(work) && !tailIsNarration) return false;
 
   // Layer 2: explicit narration patterns on the (possibly stripped) text.
   // The bare-gerund layer additionally needs an imminent marker: "Applying
@@ -106,6 +125,9 @@ function isNarrationOnlyFinal(text) {
   // start with a participle ("Checking the config gave high effort.") have
   // no marker and stay quiet.
   if (work.length <= SHORT_STATUS_MAX && PARTICIPLE_START.test(work) && IMMINENT_MARKER.test(work) && !COMPLETED_ACTION.test(work)) return true;
+
+  // Layer 5: diagnosis-first finals — narration lives in the tail sentences.
+  if (tailIsNarration) return true;
 
   return false;
 }

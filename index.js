@@ -108,11 +108,14 @@ function isNarrationOnlyFinal(text) {
   const work = stripped !== t ? stripped.trim() : t;
 
   // Completed reports never fire (judged on the stripped tail when present).
-  // Exception: a diagnosis preamble followed by a narration tail — the tail
+  // Exception: a diagnosis/preamble followed by a narration tail — the tail
   // decides. Only veto when the WHOLE text is a completed report (no tail
-  // narration step present).
+  // narration step present). The tail test borrows layer 4c's action-list
+  // logic so "Applied the fixes — now re-running…" still fires.
   const tail = tailSentences(work);
-  const tailIsNarration = TAIL_STEP.test(tail) || TAIL_CONTINUOUS.test(tail);
+  const tailIsNarration = TAIL_STEP.test(tail) || TAIL_CONTINUOUS.test(tail) ||
+    /\bnow\s+(re-?running|running|verifying|checking|capturing|testing)\b/i.test(tail) ||
+    /\bi(?:'m|’m| am)\s+(guarding|removing|fixing|checking|verifying|adding|restoring|updating|creating|editing|pulling|extracting|comparing|inspecting|wiring|finishing|running|testing)\b/i.test(tail);
   if (COMPLETED_ACTION.test(work) && !tailIsNarration) return false;
   if (FINISHED_LEAD.test(work)) return false;
   if (FINISHED.test(work) && !tailIsNarration) return false;
@@ -149,6 +152,24 @@ function isNarrationOnlyFinal(text) {
   // "… now capturing/verifying/…" mid-text: results preamble + now-gerund.
   // Requires a following action object so plain "now" statements stay quiet.
   if (NOW_GERUND.test(work) && !COMPLETED_ACTION.test(work)) return true;
+
+  // Layer 4c: findings-first action plans.
+  // "Found it — … I'm guarding that, removing …, and fixing …" /
+  // "Final cleanup: removing …, checking …, and re-running …" /
+  // "Applied the fixes — now re-running the pass …".
+  // An action list (≥2 gerunds, or I'm + gerund) AFTER a finding clause is
+  // narration of imminent work. Reports state results, not to-do lists.
+  // The finding strip must not cut mid-clause: split on sentence boundaries
+  // and take everything after the FIRST sentence as the candidate tail.
+  const sentences = work.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  const afterFinding = sentences.length > 1 ? sentences.slice(1).join(' ') : work;
+  const actionList = (afterFinding.match(new RegExp(`\\b(${GERUND_VERBS})\\b`, 'gi')) || []).length;
+  const tailNarration4c =
+    actionList >= 2 ||
+    /\bi(?:'m|’m| am)\s+(guarding|removing|fixing|checking|verifying|adding|restoring|updating|creating|editing|pulling|extracting|comparing|inspecting|wiring|finishing|running|testing)\b/i.test(afterFinding) ||
+    (/^\W*(final cleanup|final pass|next steps?|remaining work)[:—-]/i.test(work) && actionList >= 1) ||
+    /\bnow\s+(re-?running|running|verifying|checking|capturing|testing)\b/i.test(afterFinding);
+  if (tailNarration4c) return true;
 
   // Layer 5: diagnosis-first finals — narration lives in the tail sentences.
   if (tailIsNarration) return true;

@@ -65,7 +65,15 @@ const CONTINUATION_OPENER = /^\W*(continuing|continuation|resuming|picking up|ba
 // and verifying…" / "now capturing screenshots…". The second verb (or a
 // leading "now") is what separates narration from a bare report opener
 // ("Checking the config gave high effort" — one verb, no "now", no second).
-const GERUND_VERBS = 'fixing|checking|verifying|adding|capturing|restoring|updating|creating|editing|pulling|extracting|comparing|inspecting|wiring|finishing|running|testing|writing|reading|looking|marking|syncing';
+const GERUND_VERBS = 'fixing|checking|verifying|adding|capturing|restoring|updating|creating|editing|pulling|extracting|comparing|inspecting|wiring|finishing|running|testing|writing|reading|looking|marking|syncing|normali[sz]ing|guard\\w*|removing|tidying|cleaning|polishing|refactoring|renaming|moving|deleting|inserting|appending|replacing|adjusting|tweaking|enabling|disabling|hooking|switching|loading|saving|building|generating|rendering|drawing|measuring|aligning|positioning|resizing|scrolling|navigating|opening|closing|importing|exporting';
+// Generic -ing counter: any *ing word counts as an action verb except a
+// small stoplist of non-action uses. This ends verb-whack-a-mole — novel
+// verbs ("normalizing", "tidying") fire without a pattern update.
+const ING_STOPLIST = new Set(['thing', 'something', 'anything', 'nothing', 'everything', 'during', 'being', 'going', 'coming', 'morning', 'evening', 'string', 'spring', 'king', 'ring', 'bring', 'meaning', 'feeling', 'setting', 'meeting', 'following', 'including', 'concerning', 'regarding', 'according', 'existing', 'remaining', 'outstanding', 'corresponding', 'interesting', 'surprising', 'amazing']);
+function countGerunds(text) {
+  const words = text.toLowerCase().match(/[a-z][a-z'-]*ing\b/g) || [];
+  return words.filter((w) => !ING_STOPLIST.has(w.replace(/^-+/, ''))).length;
+}
 const SECOND_GERUND = new RegExp(`\\b(${GERUND_VERBS})\\b|\\bbefore i (start|begin)\\b|\\bnow\\s+(${GERUND_VERBS})\\b`, 'i');
 const GERUND_ACTION = new RegExp(`^\\W*(?:[^.\\n]{0,40}?\\b(?:now\\s+)?)?(${GERUND_VERBS})\\b[^.\\n]{0,120}(${GERUND_VERBS}|before i (?:start|begin))`, 'i');
 // "now <gerund> <object>": the action is imminent (mid-text results preamble
@@ -125,6 +133,11 @@ function isNarrationOnlyFinal(text) {
   // the player now" is narration, "Checking the config gave high effort"
   // (a report) is not.
   if (NARRATION_CONTINUOUS.test(work)) return true;
+  // Generic -ing opener: any action gerund at the start ("Normalizing…",
+  // "Tidying…") with ≥1 further action gerund anywhere = narration list.
+  // Reports ("Checking the config gave…") have exactly one and no second.
+  const opensWithGerund = /^\W*[a-z][a-z'-]*ing\b/i.test(work);
+  if (opensWithGerund && countGerunds(work) >= 2) return true;
   if (NARRATION_GERUND_START.test(work) && IMMINENT_MARKER.test(work)) return true;
   if (NARRATION_START.test(work) && NARRATION_STEP.test(work)) return true;
 
@@ -163,7 +176,7 @@ function isNarrationOnlyFinal(text) {
   // and take everything after the FIRST sentence as the candidate tail.
   const sentences = work.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
   const afterFinding = sentences.length > 1 ? sentences.slice(1).join(' ') : work;
-  const actionList = (afterFinding.match(new RegExp(`\\b(${GERUND_VERBS})\\b`, 'gi')) || []).length;
+  const actionList = countGerunds(afterFinding);
   const tailNarration4c =
     actionList >= 2 ||
     /\bi(?:'m|’m| am)\s+(guarding|removing|fixing|checking|verifying|adding|restoring|updating|creating|editing|pulling|extracting|comparing|inspecting|wiring|finishing|running|testing)\b/i.test(afterFinding) ||

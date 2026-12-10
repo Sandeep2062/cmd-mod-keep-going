@@ -1,0 +1,39 @@
+{
+  "name": "cmd-mod-keep-going",
+  "version": "1.0.0",
+  "description": "Safety net for models that end a turn after only narrating the next step: detects narration-only stops and re-queues a continuation nudge, capped per user turn",
+  "main": "index.js",
+  "type": "module",
+  "keywords": [
+    "command-code-mod",
+    "cmd-mod",
+    "continuation",
+    "narration-stop",
+    "free-model"
+  ],
+  "author": {
+    "name": "Sandeep Khadka",
+    "email": "sandeepkhadka9090@gmail.com",
+    "url": "https://github.com/Sandeep2062/cmd-mod-keep-going"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sandeep2062/cmd-mod-keep-going.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Sandeep2062/cmd-mod-keep-going/issues"
+  },
+  "homepage": "https://github.com/Sandeep2062/cmd-mod-keep-going#readme",
+  "commandcode": {
+    "mods": [
+      "./index.js"
+    ]
+  },
+  "files": [
+    "index.js",
+    "package.json",
+    "README.md",
+    "LICENSE"
+  ]
+}

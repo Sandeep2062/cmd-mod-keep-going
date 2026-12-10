@@ -141,6 +141,10 @@ function isNarrationOnlyFinal(text) {
   if (NARRATION_GERUND_START.test(work) && IMMINENT_MARKER.test(work)) return true;
   if (NARRATION_START.test(work) && NARRATION_STEP.test(work)) return true;
 
+  // "Re-running <something>…" with no marker: imminent by construction
+  // (a bare gerund-only status line about repeating earlier work).
+  if (/^\W*re-?running\b[^.\n]{0,90}\b(pass|check|verification|suite|test|build|screenshots?|playback|flow)\b/i.test(work) && !COMPLETED_ACTION.test(work)) return true;
+
   // Layer 3: short status line with a continuation opener and no completed
   // verb anywhere — narration even with an unrecognised verb.
   if (work.length <= SHORT_STATUS_MAX && CONTINUATION_OPENER.test(work) && !COMPLETED_ACTION.test(work)) return true;
@@ -213,6 +217,37 @@ export default function keepGoingMod(cmd) {
   let lastNudgeAt = 0;
   let nudgedForRun = false;
 
+  // Stuck-loop guard: when the model answers a nudge with the SAME narration
+  // line again, nudging forever just spins (observed live: identical
+  // "Reproducing the extraction…" finals alternating with nudges). Track
+  // recent narration texts; if the new one is near-identical to the last
+  // nudged one, stop nudging until the user speaks or a different task line
+  // appears. Also hard-cap nudges per session-minute so a loop can never
+  // burn free quota endlessly.
+  let lastNudgedText = '';
+  let nudgeTimestamps = [];
+
+  function normText(s) {
+    return (typeof s === 'string' ? s : '')
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function similar(a, b) {
+    const na = normText(a), nb = normText(b);
+    if (!na || !nb) return false;
+    if (na === nb) return true;
+    const sa = new Set(na.split(' ')), sb = new Set(nb.split(' '));
+    let inter = 0;
+    for (const w of sa) if (sb.has(w)) inter++;
+    const union = sa.size + sb.size - inter;
+    // Reworded-same-line variants score ~0.47+ (word swaps like
+    // field→clipped, end-to-end→against the live server); genuinely
+    // different steps score <0.2. 0.4 separates them with margin.
+    return union > 0 && inter / union >= 0.4;
+  }
+
   function resetRunState() {
     retriesThisRun = 0;
     nudgedForRun = false;
@@ -233,11 +268,21 @@ export default function keepGoingMod(cmd) {
       const text = finalTextOfRunEnd(evt);
       if (!isNarrationOnlyFinal(text)) return;
 
+      // Stuck? Same/similar narration as the last nudge → don't re-nudge.
+      if (lastNudgedText && similar(text, lastNudgedText)) return;
+      // Rate cap: at most 6 nudges per rolling minute, session-wide.
       const now = Date.now();
-      if (now - lastNudgeAt < 1500) return; // debounce duplicate run_end emissions
+      nudgeTimestamps = nudgeTimestamps.filter((t) => now - t < 60000);
+      if (nudgeTimestamps.length >= 6) return;
+
+      // Debounce only duplicate emissions within the SAME run (same
+      // nudgedForRun cycle); across runs the stuck/rate guards decide.
+      if (nudgedForRun) return;
       lastNudgeAt = now;
       nudgedForRun = true;
       retriesThisRun += 1;
+      lastNudgedText = text;
+      nudgeTimestamps.push(now);
 
       const nudge =
         'You ended your turn right after saying you were about to do something, without doing it. ' +
@@ -261,6 +306,8 @@ export default function keepGoingMod(cmd) {
   cmd.on('session_start', () => {
     resetRunState();
     lastNudgeAt = 0;
+    lastNudgedText = '';
+    nudgeTimestamps = [];
   });
 
   cmd.on('session_shutdown', () => {
